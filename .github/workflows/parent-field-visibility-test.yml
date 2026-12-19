@@ -1,4 +1,4 @@
-name: Parent field visibility regression
+name: Parent field visibility validation
 
 on:
   push:
@@ -11,14 +11,14 @@ permissions:
 
 jobs:
   regression:
-    runs-on: ubuntu-24.04
+    runs-on: macos-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Install Rust toolchain
         run: rustup toolchain install 1.95.0 --profile minimal
-      - name: Run focused regression test
+      - name: Run all JavaScript module tests
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-        run: cargo +1.95.0 test --locked -p pdfcraft-js parent_visibility_changes_every_descendant_but_not_unrelated_fields
+        run: cargo +1.95.0 test --locked -p pdfcraft-js
