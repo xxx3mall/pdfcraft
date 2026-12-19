@@ -212,6 +212,51 @@ fn scripts_change_other_fields_and_their_properties() {
 }
 
 #[test]
+fn parent_visibility_changes_every_descendant_but_not_unrelated_fields() {
+    let fields = ["date.day", "date.month", "date.year", "date.nested.extra", "date2.day"]
+        .map(|name| FieldState::new(name, FieldType::Text, vec!["keep".into()]));
+    let run = |script: &str| run(script, &Event::doc("Console"), &doc(), &fields, &[], Limits::default());
+
+    let hidden = run("getField('date').display = display.hidden;");
+    assert_eq!(hidden.error, None);
+    assert_eq!(hidden.changed.len(), 4);
+    assert!(hidden.changed.iter().all(|f| f.name.starts_with("date.") && f.display == DISPLAY_HIDDEN));
+    assert!(hidden.changed.iter().all(|f| f.value == ["keep"]));
+
+    // Reproduce a PDF that initially hides the date and reveals the parent on a button click.
+    let mut initially_hidden = fields.clone();
+    for field in &mut initially_hidden {
+        field.display = DISPLAY_HIDDEN;
+    }
+    let revealed = super::run(
+        "getField('date').display = display.visible;",
+        &Event::doc("Console"),
+        &doc(),
+        &initially_hidden,
+        &[],
+        Limits::default(),
+    );
+    assert_eq!(revealed.error, None);
+    assert_eq!(revealed.changed.len(), 4);
+    assert!(revealed.changed.iter().all(|f| f.name.starts_with("date.") && f.display == DISPLAY_VISIBLE));
+
+    // A saved parent object must not be the same target as its first child.
+    let shown = run("var group = getField('date'); group.hidden = true; group.hidden = false; getField('date.day').display = display.hidden;");
+    assert_eq!(shown.error, None);
+    assert_eq!(shown.changed.len(), 4);
+    for f in &shown.changed {
+        assert_eq!(f.display, if f.name == "date.day" { DISPLAY_HIDDEN } else { DISPLAY_VISIBLE });
+    }
+
+    let individual = run("getField('date.month').hidden = true;");
+    assert_eq!(individual.error, None);
+    assert_eq!(individual.changed.len(), 1);
+    assert_eq!(individual.changed[0].name, "date.month");
+    assert_eq!(individual.changed[0].display, DISPLAY_HIDDEN);
+    assert_eq!(run("getField('missing') === null").result.as_deref(), Some("true"));
+}
+
+#[test]
 /// Normal captions read/write correctly; unsupported faces cannot partially mutate a button.
 fn push_button_caption_methods_read_write_and_reject_other_faces() {
     let mut button = FieldState::new("go", FieldType::Button, vec![]);
