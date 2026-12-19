@@ -10,15 +10,44 @@ permissions:
   contents: read
 
 jobs:
-  regression:
-    runs-on: macos-latest
-    timeout-minutes: 30
+  macos-test-build:
+    name: Build Apple Silicon test DMG
+    runs-on: macos-15
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.95.0 --profile minimal
-      - name: Run all JavaScript module tests
+        run: |
+          test "$(uname -m)" = arm64
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup override set 1.95.0
+          rustup target add aarch64-apple-darwin --toolchain 1.95.0
+      - name: Check out pinned fonts
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: b076417b5880bd4154bd22f00695b1d28c6bea83
+      - name: Check out pinned translations
+        uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      - name: Build and verify test DMG
         env:
-          CARGO_PROFILE_DEV_DEBUG: "0"
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
           CARGO_NET_GIT_FETCH_WITH_CLI: "true"
-        run: cargo +1.95.0 test --locked -p pdfcraft-js
+          PDFCRAFT_BUILD_LABEL: parent.visibility.test
+          MACOS_SIGN_IDENTITY: "-"
+        run: bash packaging/macos/package.sh --arch aarch64
+      - name: Name test package
+        run: |
+          mkdir -p test-output
+          mv dist/release/pdfcraft-0.23.1-macos-aarch64.dmg test-output/PdfCraft-0.23.1-parent-visibility-arm64-test.dmg
+          shasum -a 256 test-output/*.dmg
+      - name: Upload test DMG (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: PdfCraft-Apple-Silicon-parent-visibility-test
+          path: test-output/*.dmg
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
